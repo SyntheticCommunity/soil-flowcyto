@@ -89,7 +89,7 @@ plots_growth = lapply(levels(growth_data$carbon), function(carb) {
 plots_biofilm = lapply(levels(biofilm_data$carbon), function(carb) {
   dat = biofilm_data %>% filter(carbon == carb)
   plot_boxplot_with_group_letters(dat) +
-    labs(x = NULL, y = "Biofilm (OD595)", title = carb)
+    labs(x = NULL, y = "Biofilm (OD590)", title = carb)
 })
 
 
@@ -99,10 +99,14 @@ cowplot::plot_grid(plotlist = c(plots_growth, plots_biofilm), ncol = 4, labels =
 
 ```{r}
 merged_data <- growth_data %>%
-  dplyr::select(carbon, cell_num, well_position, growth_value = value) %>%
-  inner_join(
-    biofilm_data %>% dplyr::select(carbon, cell_num, well_position, biofilm_value = value),
-    by = c("carbon", "cell_num", "well_position")
+  dplyr::select(carbon, cell_num, method, plate, well_position, growth_value = value) %>%
+  dplyr::inner_join(
+    biofilm_data %>%
+      dplyr::select(carbon, cell_num, method, plate, well_position, biofilm_value = value),
+    by = c("carbon", "cell_num", "method", "plate", "well_position"),
+    relationship = "one-to-one",
+    unmatched = "error",
+    na_matches = "never"
   ) %>%
   mutate(value = biofilm_value / growth_value) %>%
   filter(is.finite(value))
@@ -115,7 +119,9 @@ get_sbf_annotations <- function(dat) {
     sub_dat <- dat %>% filter(carbon == carb)
     if(nrow(sub_dat) == 0) next 
     test_res <- kruskal(sub_dat$value, sub_dat$cell_num, p.adj="bonferroni", group=TRUE, console=FALSE)
-    p_val <- test_res$statistics$p.chisq 
+    p_val <- stats::pchisq(test_res$statistics$Chisq,
+                           df = dplyr::n_distinct(sub_dat$cell_num) - 1,
+                           lower.tail = FALSE)
     anno_list[[carb]] <- data.frame(
       carbon = carb,
       p_label = paste0("p = ", format(p_val, digits = 2, scientific = TRUE))
@@ -147,20 +153,20 @@ sbf_anno <- get_sbf_annotations(plot_data)
 p_sbf_facet <- ggplot(plot_data, aes(x = cell_num, y = value)) +
   geom_boxplot(outlier.shape = NA) +
   facet_wrap(~ carbon, scales = "free_y", nrow = 1) +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.27))) +
   geom_text(data = sbf_anno$pvals, aes(x = -Inf, y = Inf, label = p_label), 
             vjust = 1.5, hjust = -0.1, fontface = "italic", inherit.aes = FALSE) +
   geom_text(data = sbf_anno$letters, aes(x = cell_num, y = y_top * 1.1, label = groups), 
             inherit.aes = FALSE) +
   labs(x = "Initial Cell Number", y = "SBF (Biofilm / Growth)") +
   theme_bw() +
-  theme(strip.background = element_rect(fill = "gray95"),
+  theme(strip.background = element_rect(fill = "gray85"),
         strip.text = element_text(face = "bold"),
         panel.grid.minor = element_blank(),
         aspect.ratio = 1)
 
 print(p_sbf_facet)
 ```
-
 
 ## 根据生物膜和生长情况的中位数对群落进行分类
 
